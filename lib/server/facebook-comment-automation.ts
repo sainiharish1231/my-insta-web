@@ -107,6 +107,7 @@ export async function processFacebookPageWebhook(payload: any) {
         const commentResponse = await fetch(commentUrl, { cache: "no-store" });
         const commentData: any = await commentResponse.json().catch(() => ({}));
         if (!commentResponse.ok || commentData.error) throw new Error(commentData?.error?.message || "Facebook comment could not be loaded.");
+        await events.updateOne({ commentId }, { $set: { commenterName: String(commentData.from?.name || "Facebook user").slice(0, 160), commentText: String(commentData.message || "").slice(0, 1500), updatedAt: new Date() } });
         if (!commentData.message || String(commentData.from?.id || "") === pageId || commentData.can_comment === false) {
           await events.updateOne({ commentId }, { $set: { status: "skipped", reason: "not_replyable_or_page_comment", updatedAt: new Date() } });
           continue;
@@ -122,7 +123,7 @@ export async function processFacebookPageWebhook(payload: any) {
         const replyResponse = await fetch(replyUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: reply }) });
         const replyData: any = await replyResponse.json().catch(() => ({}));
         if (!replyResponse.ok || replyData.error) throw new Error(replyData?.error?.message || "Facebook comment reply failed.");
-        await events.updateOne({ commentId }, { $set: { status: "replied", replyId: replyData.id || null, repliedAt: new Date(), updatedAt: new Date() } });
+        await events.updateOne({ commentId }, { $set: { status: "replied", replyId: replyData.id || null, replyText: reply, repliedAt: new Date(), updatedAt: new Date() } });
       } catch (error: any) {
         await events.updateOne({ commentId }, { $set: { status: "error", error: String(error?.message || "AI reply failed").slice(0, 500), failedAt: new Date() } });
         console.error("[facebook-comment-ai] Auto reply failed:", error);

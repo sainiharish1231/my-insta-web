@@ -1034,6 +1034,15 @@ export default function Dashboard() {
           </button>
 
           <button
+            onClick={() => router.push("/facebook-activity")}
+            className="p-6 bg-gradient-to-br from-sky-500/20 to-indigo-500/20 hover:from-sky-500/30 hover:to-indigo-500/30 border border-sky-500/30 rounded-2xl transition-all group"
+          >
+            <MessageCircle className="w-8 h-8 text-sky-300 mb-3 group-hover:scale-110 transition-transform" />
+            <h3 className="font-semibold text-white mb-1">Facebook Activity</h3>
+            <p className="text-xs text-white/50">AI replies and invite log</p>
+          </button>
+
+          <button
             onClick={() => router.push("/text-auto-maction")}
             className="p-6 bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 hover:from-cyan-500/30 hover:to-emerald-500/30 border border-cyan-500/30 rounded-2xl transition-all group"
           >
