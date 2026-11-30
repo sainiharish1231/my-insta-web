@@ -14,11 +14,11 @@ Keep the encryption key unchanged. Replacing it makes tokens in already queued j
 
 ## GitHub Actions scheduler for Vercel Hobby
 
-Vercel Hobby only permits daily cron jobs. This repo uses GitHub Actions to call the protected Vercel route every five minutes instead, so posts can publish close to their scheduled time without Vercel Pro. GitHub may delay scheduled runs during busy periods, so timing is approximate.
+Vercel Hobby only permits daily cron jobs. This repo uses GitHub Actions to call the protected Vercel route every ten minutes instead, so posts can publish without Vercel Pro. GitHub may delay scheduled runs during busy periods, so timing is approximate.
 
 1. Add the three values above to Vercel Production.
 2. In GitHub, open **Settings → Secrets and variables → Actions**. Add `SCHEDULED_PUBLISHER_URL` (your deployed base URL, such as `https://your-app.vercel.app`) and `CRON_SECRET` (same value as Vercel).
-3. Push `.github/workflows/instagram-scheduler.yml` to the repository's default branch and ensure GitHub Actions are enabled. It runs every five minutes and supports manual runs from the Actions tab.
+3. Push `.github/workflows/instagram-automation-scheduler.yml` to the repository's default branch and ensure GitHub Actions are enabled. It runs every ten minutes and supports manual runs from the Actions tab.
 4. Connect Instagram and schedule a Reel at least 20 minutes in the future. Check Dashboard → Scheduled Posts for status.
 
 The endpoint requires `Authorization: Bearer <CRON_SECRET>`. Do not expose that value in client code. Local development does not run GitHub Actions automatically.

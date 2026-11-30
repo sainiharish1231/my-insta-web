@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { after } from "next/server";
 import { processInstagramMessageWebhook } from "@/lib/server/instagram-automation";
+import { processFacebookPageWebhook } from "@/lib/server/facebook-comment-automation";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -9,8 +11,8 @@ export async function GET(request: NextRequest) {
   const mode = request.nextUrl.searchParams.get("hub.mode");
   const token = request.nextUrl.searchParams.get("hub.verify_token") || "";
   const challenge = request.nextUrl.searchParams.get("hub.challenge") || "";
-  const expected = process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN || "";
-  if (mode === "subscribe" && expected && token === expected && challenge) {
+  const expectedTokens = [process.env.FACEBOOK_WEBHOOK_VERIFY_TOKEN, process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN].filter(Boolean);
+  if (mode === "subscribe" && expectedTokens.includes(token) && challenge) {
     return new Response(challenge, { status: 200, headers: { "Content-Type": "text/plain" } });
   }
   return NextResponse.json({ error: "Webhook verification failed." }, { status: 403 });
@@ -39,6 +41,16 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    if (payload?.object === "page") {
+      after(async () => {
+        try {
+          await processFacebookPageWebhook(payload);
+        } catch (error) {
+          console.error("[facebook-comment-ai] Webhook processing failed:", error);
+        }
+      });
+      return NextResponse.json({ received: true });
+    }
     await processInstagramMessageWebhook(payload);
     return NextResponse.json({ received: true });
   } catch (error) {

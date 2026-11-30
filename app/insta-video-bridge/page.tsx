@@ -235,6 +235,7 @@ export default function InstaVideoBridgePage() {
   const [error, setError] = useState("");
   const [autoEnabled, setAutoEnabled] = useState(false);
   const [autoTargetIds, setAutoTargetIds] = useState<string[]>([]);
+  const [autoYouTubeTargetIds, setAutoYouTubeTargetIds] = useState<string[]>([]);
   const [autoSaving, setAutoSaving] = useState(false);
   const [autoStatus, setAutoStatus] = useState("");
 
@@ -322,6 +323,7 @@ export default function InstaVideoBridgePage() {
       setCaption(latestPlayable.caption || "");
       setTargets(nextTargets);
       setAutoTargetIds(nextTargets.filter((target) => target.platform === "instagram").map((target) => target.id));
+      setAutoYouTubeTargetIds(nextTargets.filter((target) => target.platform === "youtube").map((target) => target.id));
       try {
         const response = await fetch("/api/instagram/bridge-automation", {
           headers: { "x-instagram-owner-key": getInstagramOwnerKey(true) },
@@ -331,6 +333,7 @@ export default function InstaVideoBridgePage() {
         if (response.ok && data.settings) {
           setAutoEnabled(Boolean(data.settings.enabled));
           setAutoTargetIds(Array.isArray(data.settings.targetIgUserIds) ? data.settings.targetIgUserIds : []);
+          setAutoYouTubeTargetIds(Array.isArray(data.settings.targetYouTubeIds) ? data.settings.targetYouTubeIds : []);
           setAutoStatus(data.settings.lastRunMessage || "");
         }
       } catch (settingsError) {
@@ -565,8 +568,9 @@ export default function InstaVideoBridgePage() {
   const saveAutoRepostSettings = async () => {
     if (!primaryAccount || !latestVideo) return;
     const selectedIds = autoTargetIds.filter((id) => id !== primaryAccount.id);
-    if (autoEnabled && selectedIds.length === 0) {
-      setAutoStatus("Kam se kam ek doosra Instagram target select karo.");
+    const selectedYouTubeIds = autoYouTubeTargetIds;
+    if (autoEnabled && selectedIds.length === 0 && selectedYouTubeIds.length === 0) {
+      setAutoStatus("Kam se kam ek Instagram ya YouTube target select karo.");
       return;
     }
     setAutoSaving(true);
@@ -592,13 +596,19 @@ export default function InstaVideoBridgePage() {
           sourceIgUserId: primaryAccount.id,
           baselineMediaId: latestVideo.id,
           targetIgUserIds: selectedIds,
+          targetYouTubeAccounts: targets.filter((target) => target.platform === "youtube" && selectedYouTubeIds.includes(target.id)).map((target) => ({
+            id: target.id,
+            username: target.username,
+            accessToken: target.accessToken,
+            refreshToken: target.refreshToken,
+          })),
           accounts: instagramAccounts,
         }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Daily repost settings save nahi hui.");
       setAutoStatus(autoEnabled
-        ? "Daily repost 5:00 PM IST ke liye ON hai. Sirf nayi Reel/video ek baar post hogi."
+        ? "Daily repost 5:00 PM IST ke liye ON hai. Nayi Reel/video selected Instagram aur YouTube accounts par ek baar post hogi."
         : "Daily repost automation OFF hai.");
       if (data.warnings?.length) setAutoStatus(`${data.warnings.join(" ")} ${autoEnabled ? "Repost setting save hai." : ""}`);
     } catch (saveError: any) {
@@ -841,7 +851,7 @@ export default function InstaVideoBridgePage() {
                   <div>
                     <p className="text-sm uppercase tracking-[0.22em] text-fuchsia-200/75">Daily auto repost</p>
                     <h3 className="mt-2 text-xl font-semibold">Har din shaam 5:00 baje IST</h3>
-                    <p className="mt-2 text-sm text-white/55">Cron har 5 minute check karega. Nayi source Reel/video mile to target par ek baar post hogi; nayi post na mile to aaj skip karke kal phir check hoga.</p>
+                    <p className="mt-2 text-sm text-white/55">Cron har 10 minute check karega. Nayi source Reel/video mile to selected Instagram aur YouTube targets par ek baar post hogi; nayi post na mile to aaj skip karke kal phir check hoga.</p>
                   </div>
                   <label className="flex shrink-0 items-center gap-2 text-sm text-white/75">
                     <input type="checkbox" checked={autoEnabled} onChange={(event) => setAutoEnabled(event.target.checked)} />
@@ -863,6 +873,16 @@ export default function InstaVideoBridgePage() {
                   ))}
                   {targets.filter((target) => target.platform === "instagram").length === 0 && (
                     <p className="text-sm text-amber-200/80">Auto repost ke liye kam se kam ek doosra Instagram account connect karo.</p>
+                  )}
+                  <p className="pt-3 text-xs font-semibold uppercase tracking-wider text-red-200/80">YouTube Shorts targets</p>
+                  {targets.filter((target) => target.platform === "youtube").map((target) => (
+                    <label key={`auto-yt-${target.id}`} className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/15 p-3 text-sm">
+                      <input type="checkbox" checked={autoYouTubeTargetIds.includes(target.id)} onChange={(event) => setAutoYouTubeTargetIds((current) => event.target.checked ? [...new Set([...current, target.id])] : current.filter((id) => id !== target.id))} />
+                      <span>{target.username}</span>
+                    </label>
+                  ))}
+                  {targets.filter((target) => target.platform === "youtube").length === 0 && (
+                    <p className="text-sm text-amber-200/80">YouTube auto-post ke liye pehle YouTube channel connect karo.</p>
                   )}
                 </div>
                 <button

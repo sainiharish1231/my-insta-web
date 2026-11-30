@@ -1025,6 +1025,15 @@ export default function Dashboard() {
           </button>
 
           <button
+            onClick={() => router.push("/facebook-comment-ai")}
+            className="p-6 bg-gradient-to-br from-blue-500/20 to-cyan-500/20 hover:from-blue-500/30 hover:to-cyan-500/30 border border-blue-500/30 rounded-2xl transition-all group"
+          >
+            <Facebook className="w-8 h-8 text-blue-300 mb-3 group-hover:scale-110 transition-transform" />
+            <h3 className="font-semibold text-white mb-1">Facebook AI Replies</h3>
+            <p className="text-xs text-white/50">Muse Spark se Page comments ka reply</p>
+          </button>
+
+          <button
             onClick={() => router.push("/text-auto-maction")}
             className="p-6 bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 hover:from-cyan-500/30 hover:to-emerald-500/30 border border-cyan-500/30 rounded-2xl transition-all group"
           >

@@ -8,8 +8,8 @@ import { getDb } from "@/lib/mongodb";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-async function claimFiveMinuteSlot() {
-  const bucket = Math.floor(Date.now() / (5 * 60 * 1000));
+async function claimTenMinuteSlot() {
+  const bucket = Math.floor(Date.now() / (10 * 60 * 1000));
   const collection = (await getDb()).collection("instagram_cron_guard");
   try {
     const result = await collection.findOneAndUpdate(
@@ -37,10 +37,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    if (!(await claimFiveMinuteSlot())) {
-      return NextResponse.json({ skipped: true, reason: "Runs once per five-minute interval." });
+    if (!(await claimTenMinuteSlot())) {
+      return NextResponse.json({ skipped: true, reason: "Runs once per ten-minute interval." });
     }
-    const bridgeResults = await runDueInstagramBridgeAutomation();
+    const bridgeResults = await runDueInstagramBridgeAutomation(request.nextUrl.origin);
     const results = await runDueInstagramScheduledPosts(10);
     const commentResults = await processRecentInstagramReelComments();
     return NextResponse.json({ bridgeResults, processed: results.length, results, commentResults });

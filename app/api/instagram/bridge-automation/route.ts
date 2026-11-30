@@ -32,10 +32,18 @@ export async function POST(request: NextRequest) {
   const targetIgUserIds = Array.isArray(body.targetIgUserIds)
     ? [...new Set(body.targetIgUserIds.filter((id: unknown) => typeof id === "string").map((id: string) => id.trim()).filter(Boolean))].slice(0, 20)
     : [];
+  const targetYouTubeAccounts = Array.isArray(body.targetYouTubeAccounts)
+    ? body.targetYouTubeAccounts.slice(0, 10).map((account: any) => ({
+        id: typeof account?.id === "string" ? account.id.trim() : "",
+        username: typeof account?.username === "string" ? account.username.trim().slice(0, 100) : "YouTube account",
+        accessToken: typeof account?.accessToken === "string" ? account.accessToken.trim() : "",
+        refreshToken: typeof account?.refreshToken === "string" ? account.refreshToken.trim() : "",
+      })).filter((account: any) => account.id && account.accessToken)
+    : [];
   const enabled = body.enabled === true;
   const accounts = Array.isArray(body.accounts) ? body.accounts.slice(0, 20) : [];
-  if (!sourceIgUserId || !baselineMediaId || (enabled && !targetIgUserIds.length)) {
-    return NextResponse.json({ error: "Source video aur kam se kam ek target Instagram account select karo." }, { status: 400 });
+  if (!sourceIgUserId || !baselineMediaId || (enabled && !targetIgUserIds.length && !targetYouTubeAccounts.length)) {
+    return NextResponse.json({ error: "Source video aur kam se kam ek Instagram ya YouTube target select karo." }, { status: 400 });
   }
   if (targetIgUserIds.includes(sourceIgUserId)) {
     return NextResponse.json({ error: "Primary account ko target me select nahi kar sakte." }, { status: 400 });
@@ -52,6 +60,7 @@ export async function POST(request: NextRequest) {
       sourceIgUserId,
       baselineMediaId,
       targetIgUserIds,
+      targetYouTubeAccounts,
       enabled,
     });
     return NextResponse.json({ settings });

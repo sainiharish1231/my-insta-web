@@ -103,6 +103,21 @@ export async function getInstagramAutomationAccountsWithTokensByHash(ownerKeyHas
   }));
 }
 
+export async function getInstagramAutomationPagesWithTokensByHash(ownerKeyHash: string, pageIds: string[]) {
+  const ids = [...new Set(pageIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()))];
+  if (!ids.length) return [];
+  const db = await getDb();
+  const rows = await db.collection("instagram_automation_accounts")
+    .find({ ownerKeyHash, pageId: { $in: ids } })
+    .toArray();
+  return rows.map((row: any) => ({
+    pageId: row.pageId,
+    igUserId: row.igUserId,
+    username: row.username,
+    token: decryptToken(row.accessToken),
+  }));
+}
+
 export async function listInstagramAutomations(ownerKey: string, igUserId: string, triggerType: "dm" | "reel_comment" = "dm") {
   const db = await getDb();
   const triggerFilter = triggerType === "dm"

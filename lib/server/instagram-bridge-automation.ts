@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { getDb } from "@/lib/mongodb";
 import { getInstagramAutomationAccountsWithTokensByHash, instagramAutomationOwnerHash } from "@/lib/server/instagram-automation";
 import { hashScheduleOwnerKey, insertInstagramScheduledPost } from "@/lib/server/instagram-scheduled-posts";
@@ -7,6 +8,24 @@ const COLLECTION = "instagram_bridge_automations";
 const TIME_ZONE = "Asia/Kolkata";
 const PUBLISH_AFTER_MINUTE = 17 * 60;
 const GRAPH_VERSION = "v27.0";
+
+function encryptionKey() {
+  const configured = process.env.SCHEDULED_POSTS_ENCRYPTION_KEY || "";
+  const key = Buffer.from(configured.replace(/^base64:/, ""), "base64");
+  if (key.length !== 32) throw new Error("SCHEDULED_POSTS_ENCRYPTION_KEY must be base64 for exactly 32 random bytes.");
+  return key;
+}
+function encryptToken(value: string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  return { iv: iv.toString("base64"), ciphertext: ciphertext.toString("base64"), tag: cipher.getAuthTag().toString("base64") };
+}
+function decryptToken(value: { iv: string; ciphertext: string; tag: string }) {
+  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(value.iv, "base64"));
+  decipher.setAuthTag(Buffer.from(value.tag, "base64"));
+  return Buffer.concat([decipher.update(Buffer.from(value.ciphertext, "base64")), decipher.final()]).toString("utf8");
+}
 
 function indiaDateParts(date: Date) {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -29,6 +48,7 @@ export async function saveInstagramBridgeAutomation(ownerKey: string, input: {
   sourceIgUserId: string;
   baselineMediaId: string;
   targetIgUserIds: string[];
+  targetYouTubeAccounts?: Array<{ id: string; username: string; accessToken: string; refreshToken?: string }>;
   enabled: boolean;
 }) {
   const db = await getDb();
@@ -48,6 +68,7 @@ export async function saveInstagramBridgeAutomation(ownerKey: string, input: {
         scheduleOwnerKeyHash,
         sourceIgUserId: input.sourceIgUserId,
         targetIgUserIds: [...new Set(input.targetIgUserIds)],
+        targetYouTubeIds: [...new Set((input.targetYouTubeAccounts || []).map((account) => account.id))],
         enabled: input.enabled,
         updatedAt: new Date(),
         ...(resetBaseline ? { lastSourceMediaId: input.baselineMediaId, lastRunLocalDate: null, lastRunStatus: "ready" } : {}),
@@ -56,6 +77,14 @@ export async function saveInstagramBridgeAutomation(ownerKey: string, input: {
     },
     { upsert: true },
   );
+  const youtubeCollection = db.collection("instagram_bridge_youtube_accounts");
+  for (const account of input.targetYouTubeAccounts || []) {
+    await youtubeCollection.updateOne(
+      { ownerKeyHash, channelId: account.id },
+      { $set: { ownerKeyHash, channelId: account.id, username: account.username, accessToken: encryptToken(account.accessToken), ...(account.refreshToken ? { refreshToken: encryptToken(account.refreshToken) } : {}), updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } },
+      { upsert: true },
+    );
+  }
   return getInstagramBridgeAutomation(ownerKey);
 }
 
@@ -67,6 +96,7 @@ export async function getInstagramBridgeAutomation(ownerKey: string) {
     enabled: Boolean(row.enabled),
     sourceIgUserId: row.sourceIgUserId,
     targetIgUserIds: Array.isArray(row.targetIgUserIds) ? row.targetIgUserIds : [],
+    targetYouTubeIds: Array.isArray(row.targetYouTubeIds) ? row.targetYouTubeIds : [],
     lastSourceMediaId: row.lastSourceMediaId || "",
     lastRunLocalDate: row.lastRunLocalDate || null,
     lastRunStatus: row.lastRunStatus || "ready",
@@ -126,7 +156,7 @@ async function releaseClaim(collection: any, id: any, lockId: string, values: Re
   );
 }
 
-export async function runDueInstagramBridgeAutomation() {
+export async function runDueInstagramBridgeAutomation(appOrigin?: string) {
   const db = await getDb();
   const collection = db.collection(COLLECTION);
   const now = new Date();
@@ -166,8 +196,8 @@ export async function runDueInstagramBridgeAutomation() {
       const accountById = new Map<string, any>(accounts.map((account: any) => [account.igUserId, account] as const));
       const source: any = accountById.get(setting.sourceIgUserId);
       const targets: any[] = (setting.targetIgUserIds || []).map((id: string) => accountById.get(id)).filter(Boolean);
-      if (!source || targets.length !== (setting.targetIgUserIds || []).length || !targets.length) {
-        throw new Error("Source ya target Instagram account sync nahi hai. Insta Video Bridge me settings phir se save karo.");
+      if (!source || targets.length !== (setting.targetIgUserIds || []).length || (!targets.length && !(setting.targetYouTubeIds || []).length)) {
+        throw new Error("Source ya selected target account sync nahi hai. Insta Video Bridge me settings phir se save karo.");
       }
 
       const media = await fetchLatestPlayableSource(source);
@@ -195,14 +225,33 @@ export async function runDueInstagramBridgeAutomation() {
         });
       }
 
+      const youtubeIds: string[] = setting.targetYouTubeIds || [];
+      if (youtubeIds.length) {
+        const youtubeRows = await db.collection("instagram_bridge_youtube_accounts").find({ ownerKeyHash: setting.ownerKeyHash, channelId: { $in: youtubeIds } }).toArray() as any[];
+        if (youtubeRows.length !== youtubeIds.length) throw new Error("YouTube account token missing. Insta Video Bridge settings phir se save karo.");
+        const appUrl = (appOrigin || process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "")).replace(/\/$/, "");
+        if (!appUrl) throw new Error("NEXT_PUBLIC_APP_URL missing hai; YouTube auto upload ke liye deployed app URL set karo.");
+        const title = String(media.caption || "Instagram video").split(/\r?\n/)[0].replace(/#[^\s#]+/g, "").trim().slice(0, 90) || "Instagram video";
+        const isShort = media.media_product_type === "REELS" || media.media_type === "REELS";
+        for (const row of youtubeRows) {
+          const response = await fetch(`${appUrl}/api/youtube/upload`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ accessToken: decryptToken(row.accessToken), refreshToken: row.refreshToken ? decryptToken(row.refreshToken) : undefined, videoUrl: hostedMediaUrl, title, description: `${media.caption || ""}\n\n${isShort ? "#Shorts " : ""}#Instagram`.trim(), keywords: ["Instagram", "Reels", ...(isShort ? ["Shorts"] : [])], privacy: "public", isShort }),
+          });
+          const result: any = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(`YouTube @${row.username} upload failed: ${result.error || response.statusText}`);
+          if (result.accessToken) await db.collection("instagram_bridge_youtube_accounts").updateOne({ _id: row._id }, { $set: { accessToken: encryptToken(result.accessToken), updatedAt: new Date() } });
+        }
+      }
+
       await releaseClaim(collection, setting._id, lockId, {
         lastSourceMediaId: media.id,
         lastRunLocalDate: date,
         lastRunStatus: "queued_for_targets",
-        lastRunMessage: `Nayi Reel/video ${targets.length} target account(s) ke liye queue hui.`,
+        lastRunMessage: `Nayi Reel/video ${targets.length} Instagram target(s) aur ${(setting.targetYouTubeIds || []).length} YouTube channel(s) ke liye publish hui/queue hui.`,
         lastSourceTimestamp: media.timestamp ? new Date(media.timestamp) : null,
       });
-      results.push({ status: "queued_for_targets", date, sourceMediaId: media.id, targetCount: targets.length });
+      results.push({ status: "queued_for_targets", date, sourceMediaId: media.id, targetCount: targets.length, youtubeTargetCount: (setting.targetYouTubeIds || []).length });
     } catch (error: any) {
       await releaseClaim(collection, setting._id, lockId, {
         lastRunStatus: "error",
