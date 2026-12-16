@@ -61,7 +61,7 @@ export async function registerInstagramAutomationAccounts(ownerKey: string, acco
 
     if (options.subscribeWebhooks === false) continue;
     const subscription = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${pageId}/subscribed_apps`);
-    subscription.searchParams.set("subscribed_fields", "messages,messaging_postbacks");
+    subscription.searchParams.set("subscribed_fields", "feed,messages,messaging_postbacks");
     subscription.searchParams.set("access_token", token);
     const response = await fetch(subscription, { method: "POST" });
     const data = await response.json().catch(() => ({}));
@@ -210,6 +210,7 @@ async function sendInstagramTextReply(pageId: string, token: string, recipientId
 
 export async function processInstagramMessageWebhook(payload: any) {
   if (payload?.object !== "instagram" || !Array.isArray(payload.entry)) return;
+  await processInstagramCommentWebhook(payload);
   const db = await getDb();
   const events = db.collection("instagram_dm_events");
   await events.createIndex({ messageId: 1 }, { unique: true, sparse: true });
@@ -275,11 +276,11 @@ async function fetchGraphJson(url: URL) {
 
 async function replyToInstagramComment(commentId: string, token: string, message: string) {
   const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${commentId}/replies`);
-  url.searchParams.set("access_token", token);
+  const body = new URLSearchParams({ access_token: token, message });
   const response = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message }),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.error) throw new Error(data.error?.message || "Instagram comment reply failed.");
@@ -295,6 +296,73 @@ async function sendPrivateReplyToInstagramComment(igUserId: string, commentId: s
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.error) throw new Error(data.error?.message || "Instagram private reply failed.");
+}
+
+async function processInstagramCommentWebhook(payload: any) {
+  const db = await getDb();
+  const events = db.collection("instagram_dm_events");
+  const accounts = db.collection("instagram_automation_accounts");
+  const rules = db.collection("instagram_dm_automations");
+  await events.createIndex({ messageId: 1 }, { unique: true, sparse: true });
+
+  for (const entry of payload.entry) {
+    const igUserId = String(entry?.id || "");
+    if (!igUserId || !Array.isArray(entry?.changes)) continue;
+    const account: any = await accounts.findOne({ igUserId });
+    if (!account) continue;
+    const token = decryptToken(account.accessToken);
+    const enabledRules = await rules.find({
+      igUserId,
+      ownerKeyHash: account.ownerKeyHash,
+      triggerType: "reel_comment",
+      enabled: true,
+    }).sort({ createdAt: 1 }).toArray();
+    if (!enabledRules.length) continue;
+
+    for (const change of entry.changes) {
+      if (change?.field !== "comments") continue;
+      const comment = change.value || {};
+      const commentId = String(comment.id || "");
+      const text = String(comment.text || "").trim();
+      if (!commentId || !text || String(comment.from?.id || "") === igUserId) continue;
+      try {
+        await events.insertOne({ messageId: `comment:${commentId}`, igUserId, status: "processing", createdAt: new Date() });
+      } catch (error: any) {
+        if (error?.code === 11000) continue;
+        throw error;
+      }
+
+      let stage = "public_comment_reply";
+      let matchedAutomationId: any;
+      try {
+        const normalizedText = text.normalize("NFKC").toLocaleLowerCase();
+        const matchesRule = (rule: any) => {
+          const keyword = rule.normalizedKeyword || String(rule.keyword || "").normalize("NFKC").toLocaleLowerCase();
+          if (rule.matchType === "any") return true;
+          return rule.matchType === "exact" ? normalizedText === keyword : normalizedText.includes(keyword);
+        };
+        const match: any = enabledRules.find((rule: any) => rule.matchType === "any") || enabledRules.find(matchesRule);
+        if (!match) {
+          await events.updateOne({ messageId: `comment:${commentId}` }, { $set: { status: "ignored", reason: "no_keyword_match" } });
+          continue;
+        }
+        matchedAutomationId = match._id;
+        await replyToInstagramComment(commentId, token, match.reply);
+        await events.updateOne({ messageId: `comment:${commentId}` }, { $set: { status: "public_replied", automationId: match._id, publicRepliedAt: new Date() } });
+        let dmRepliedAt: Date | undefined;
+        if (typeof match.dmReply === "string" && match.dmReply.trim()) {
+          stage = "private_dm_reply";
+          await sendPrivateReplyToInstagramComment(igUserId, commentId, token, match.dmReply.trim());
+          dmRepliedAt = new Date();
+        }
+        await events.updateOne({ messageId: `comment:${commentId}` }, { $set: { status: "replied", automationId: match._id, repliedAt: new Date(), ...(dmRepliedAt ? { dmRepliedAt } : {}) } });
+      } catch (error: any) {
+        const message = String(error?.message || "Instagram comment automation failed").slice(0, 500);
+        await events.updateOne({ messageId: `comment:${commentId}` }, { $set: { status: stage === "private_dm_reply" ? "private_reply_error" : "error", ...(matchedAutomationId ? { automationId: matchedAutomationId } : {}), failedStage: stage, error: message, failedAt: new Date(), ...(stage === "private_dm_reply" ? { privateReplyAttempts: 1, nextRetryAt: new Date(Date.now() + 5 * 60 * 1000) } : {}) } });
+        console.error(`[instagram-comments] ${stage} failed for comment ${commentId}:`, error);
+      }
+    }
+  }
 }
 
 export async function processRecentInstagramReelComments() {
@@ -348,7 +416,9 @@ export async function processRecentInstagramReelComments() {
       mediaUrl.searchParams.set("limit", "100");
       mediaUrl.searchParams.set("access_token", token);
       const mediaData = await fetchGraphJson(mediaUrl);
-      const reels = (mediaData.data || []).filter((media: any) => media.media_product_type === "REELS").slice(0, 25);
+      const commentableMedia = (mediaData.data || []).filter((media: any) =>
+        media.media_product_type === "REELS" || ["IMAGE", "VIDEO", "CAROUSEL_ALBUM"].includes(media.media_type),
+      ).slice(0, 50);
       const enabledRules = await rules.find({
         igUserId: account.igUserId,
         ownerKeyHash: account.ownerKeyHash,
@@ -356,8 +426,8 @@ export async function processRecentInstagramReelComments() {
         enabled: true,
       }).sort({ createdAt: 1 }).toArray();
 
-      for (const reel of reels) {
-        const commentsUrl = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${reel.id}/comments`);
+      for (const media of commentableMedia) {
+        const commentsUrl = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${media.id}/comments`);
         commentsUrl.searchParams.set("fields", "id,text,timestamp,from{id,username}");
         commentsUrl.searchParams.set("limit", "100");
         commentsUrl.searchParams.set("access_token", token);
@@ -382,11 +452,13 @@ export async function processRecentInstagramReelComments() {
 
           try {
             const normalizedText = text.normalize("NFKC").toLocaleLowerCase();
-            const match: any = enabledRules.find((rule: any) => {
+            const matchesRule = (rule: any) => {
               const keyword = rule.normalizedKeyword || String(rule.keyword || "").normalize("NFKC").toLocaleLowerCase();
               if (rule.matchType === "any") return true;
               return rule.matchType === "exact" ? normalizedText === keyword : normalizedText.includes(keyword);
-            });
+            };
+            const match: any = enabledRules.find((rule: any) => rule.matchType === "any")
+              || enabledRules.find((rule: any) => matchesRule(rule));
             if (!match) {
               await events.updateOne({ messageId: `comment:${commentId}` }, { $set: { status: "ignored", reason: "no_keyword_match" } });
               continue;

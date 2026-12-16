@@ -182,11 +182,12 @@ export async function publishFacebookPageVideo({
     throw new Error("Facebook Page token missing hai.");
   }
 
-  const body: any = {
+  const body = new URLSearchParams({
     file_url: mediaUrl,
     description: caption || "",
     access_token: token,
-  };
+    published: scheduledPublishAt ? "false" : "true",
+  });
 
   if (scheduledPublishAt) {
     const timestamp = getUnixTimestampSeconds(scheduledPublishAt);
@@ -194,20 +195,19 @@ export async function publishFacebookPageVideo({
       throw new Error("Facebook Page schedule time valid nahi hai.");
     }
 
-    body.published = false;
-    body.scheduled_publish_time = timestamp;
+    body.set("scheduled_publish_time", String(timestamp));
   }
 
   const res = await fetch(
-    `https://graph-video.facebook.com/v21.0/${pageId}/videos`,
+    `https://graph-video.facebook.com/v27.0/${pageId}/videos`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
     },
   );
 
-  const data = await res.json();
+  const data: any = await res.json().catch(() => ({}));
   if (data.error) {
     const errorMsg = data.error.message || "Unknown error";
     const errorCode = data.error.code || "";
@@ -215,7 +215,7 @@ export async function publishFacebookPageVideo({
   }
 
   if (!res.ok || !data.id) {
-    throw new Error("Facebook Page video upload failed.");
+    throw new Error(data?.error?.message || `Facebook Page video upload failed (${res.status}).`);
   }
 
   return data;

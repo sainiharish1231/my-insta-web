@@ -11,6 +11,7 @@ export async function saveFacebookCommentAiSettings(ownerKey: string, input: {
   pageIds: string[];
   enabled: boolean;
   instructions: string;
+  publicReply: string;
   privateReply: string;
 }) {
   const ownerKeyHash = instagramAutomationOwnerHash(ownerKey);
@@ -24,7 +25,7 @@ export async function saveFacebookCommentAiSettings(ownerKey: string, input: {
   const collection = db.collection(COLLECTION);
   await collection.updateOne(
     { ownerKeyHash },
-    { $set: { ownerKeyHash, pageIds, enabled: input.enabled, instructions: input.instructions.trim().slice(0, 1000), privateReply: input.privateReply.trim().slice(0, 1000), updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } },
+    { $set: { ownerKeyHash, pageIds, enabled: input.enabled, instructions: input.instructions.trim().slice(0, 1000), publicReply: input.publicReply.trim().slice(0, 1000), privateReply: input.privateReply.trim().slice(0, 1000), updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } },
     { upsert: true },
   );
 
@@ -40,14 +41,14 @@ export async function saveFacebookCommentAiSettings(ownerKey: string, input: {
     }
   }
 
-  return { enabled: input.enabled, pageIds, instructions: input.instructions.trim().slice(0, 1000), privateReply: input.privateReply.trim().slice(0, 1000), warnings };
+  return { enabled: input.enabled, pageIds, instructions: input.instructions.trim().slice(0, 1000), publicReply: input.publicReply.trim().slice(0, 1000), privateReply: input.privateReply.trim().slice(0, 1000), warnings };
 }
 
 export async function getFacebookCommentAiSettings(ownerKey: string) {
   const db = await getDb();
   const row: any = await db.collection(COLLECTION).findOne({ ownerKeyHash: instagramAutomationOwnerHash(ownerKey) });
   if (!row) return null;
-  return { enabled: Boolean(row.enabled), pageIds: Array.isArray(row.pageIds) ? row.pageIds : [], instructions: row.instructions || "", privateReply: row.privateReply || "" };
+  return { enabled: Boolean(row.enabled), pageIds: Array.isArray(row.pageIds) ? row.pageIds : [], instructions: row.instructions || "", publicReply: row.publicReply || "", privateReply: row.privateReply || "" };
 }
 
 async function generateMetaAiReply(comment: string, postId: string, instructions: string) {
@@ -114,24 +115,27 @@ export async function processFacebookPageWebhook(payload: any) {
           continue;
         }
 
-        const reply = await generateMetaAiReply(commentData.message, postId, setting.instructions || "");
+        const reply = String(setting.publicReply || "").trim()
+          || await generateMetaAiReply(commentData.message, postId, setting.instructions || "");
         if (!reply) {
           await events.updateOne({ commentId }, { $set: { status: "skipped", reason: "ai_selected_skip", updatedAt: new Date() } });
           continue;
         }
         const replyUrl = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${commentId}/comments`);
-        replyUrl.searchParams.set("access_token", account.token);
-        const replyResponse = await fetch(replyUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: reply }) });
+        const replyResponse = await fetch(replyUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ access_token: account.token, message: reply }),
+        });
         const replyData: any = await replyResponse.json().catch(() => ({}));
         if (!replyResponse.ok || replyData.error) throw new Error(replyData?.error?.message || "Facebook comment reply failed.");
         let privateReplyId: string | null = null;
         if (typeof setting.privateReply === "string" && setting.privateReply.trim()) {
           const privateReplyUrl = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${commentId}/private_replies`);
-          privateReplyUrl.searchParams.set("access_token", account.token);
           const privateReplyResponse = await fetch(privateReplyUrl, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: setting.privateReply.trim().slice(0, 1000) }),
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ access_token: account.token, message: setting.privateReply.trim().slice(0, 1000) }),
           });
           const privateReplyData: any = await privateReplyResponse.json().catch(() => ({}));
           if (!privateReplyResponse.ok || privateReplyData.error) throw new Error(privateReplyData?.error?.message || "Facebook private reply failed.");

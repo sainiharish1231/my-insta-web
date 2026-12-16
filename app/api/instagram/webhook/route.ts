@@ -51,6 +51,16 @@ export async function POST(request: NextRequest) {
       });
       return NextResponse.json({ received: true });
     }
+    if (payload?.object === "instagram") {
+      after(async () => {
+        try {
+          await processInstagramMessageWebhook(payload);
+        } catch (error) {
+          console.error("[instagram-webhook] Event processing failed:", error);
+        }
+      });
+      return NextResponse.json({ received: true });
+    }
     await processInstagramMessageWebhook(payload);
     return NextResponse.json({ received: true });
   } catch (error) {

@@ -46,6 +46,7 @@ export async function POST(request: NextRequest) {
   const matchType = body.matchType === "exact" ? "exact" : body.matchType === "any" ? "any" : "contains";
   const triggerType = body.triggerType === "reel_comment" ? "reel_comment" : "dm";
   if (!igUserId || (!keyword && matchType !== "any") || !reply) return NextResponse.json({ error: "Account, keyword aur reply required hain." }, { status: 400 });
+  if (triggerType === "reel_comment" && !dmReply) return NextResponse.json({ error: "Har comment par public reply ke saath auto DM ke liye DM reply bhi required hai." }, { status: 400 });
   if (reply.length > 900 || Buffer.byteLength(reply, "utf8") > 1000) {
     return NextResponse.json({ error: "Reply 1,000 UTF-8 bytes se chhota rakho." }, { status: 400 });
   }
