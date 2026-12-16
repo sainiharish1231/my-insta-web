@@ -608,7 +608,7 @@ export default function InstaVideoBridgePage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Daily repost settings save nahi hui.");
       setAutoStatus(autoEnabled
-        ? "Daily repost 5:00 PM IST ke liye ON hai. Nayi Reel/video source ke Facebook Page, selected Instagram aur YouTube accounts par ek baar post hogi."
+        ? "Daily repost 5:15 PM IST ke liye ON hai. Nayi Reel/video source ke Facebook Page, selected Instagram aur YouTube accounts par ek baar post hogi."
         : "Daily repost automation OFF hai.");
       if (data.warnings?.length) setAutoStatus(`${data.warnings.join(" ")} ${autoEnabled ? "Repost setting save hai." : ""}`);
     } catch (saveError: any) {
@@ -850,7 +850,7 @@ export default function InstaVideoBridgePage() {
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="text-sm uppercase tracking-[0.22em] text-fuchsia-200/75">Daily auto repost</p>
-                    <h3 className="mt-2 text-xl font-semibold">Har din shaam 5:00 baje IST</h3>
+                    <h3 className="mt-2 text-xl font-semibold">Har din shaam 5:15 baje IST</h3>
                     <p className="mt-2 text-sm text-white/55">Cron har 10 minute check karega. Nayi source Reel/video mile to source ke linked Facebook Page aur selected Instagram/YouTube targets par ek baar post hogi; nayi post na mile to aaj skip karke kal phir check hoga.</p>
                   </div>
                   <label className="flex shrink-0 items-center gap-2 text-sm text-white/75">

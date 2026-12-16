@@ -7,7 +7,7 @@ import { publishFacebookPageVideo } from "@/lib/meta";
 
 const COLLECTION = "instagram_bridge_automations";
 const TIME_ZONE = "Asia/Kolkata";
-const PUBLISH_AFTER_MINUTE = 17 * 60;
+const PUBLISH_AFTER_MINUTE = 17 * 60 + 15;
 const GRAPH_VERSION = "v27.0";
 
 function encryptionKey() {
@@ -206,7 +206,7 @@ export async function runDueInstagramBridgeAutomation(appOrigin?: string) {
         await releaseClaim(collection, setting._id, lockId, {
           lastRunLocalDate: date,
           lastRunStatus: "skipped_no_new_video",
-          lastRunMessage: "Aaj primary account par naya Reel/video nahi mila; kal 5 PM IST par phir check hoga.",
+          lastRunMessage: "Aaj primary account par naya Reel/video nahi mila; kal 5:15 PM IST par phir check hoga.",
         });
         results.push({ status: "skipped_no_new_video", date, sourceUsername: source.username });
         continue;
