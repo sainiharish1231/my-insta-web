@@ -26,9 +26,10 @@ export async function POST(request: NextRequest) {
   const pageIds = Array.isArray(body.pageIds) ? [...new Set(body.pageIds.filter((id: unknown) => typeof id === "string").map((id: string) => id.trim()).filter(Boolean))].slice(0, 20) : [];
   const enabled = body.enabled === true;
   const instructions = typeof body.instructions === "string" ? body.instructions.slice(0, 1000) : "";
+  const privateReply = typeof body.privateReply === "string" ? body.privateReply.slice(0, 1000) : "";
   if (enabled && !pageIds.length) return NextResponse.json({ error: "Kam se kam ek Facebook Page select karo." }, { status: 400 });
   try {
-    const settings = await saveFacebookCommentAiSettings(ownerKey, { pageIds, enabled, instructions });
+    const settings = await saveFacebookCommentAiSettings(ownerKey, { pageIds, enabled, instructions, privateReply });
     return NextResponse.json({ settings });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message || "Facebook AI reply settings save nahi hui." }, { status: 503 });
