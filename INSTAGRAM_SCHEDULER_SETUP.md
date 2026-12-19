@@ -23,4 +23,4 @@ Vercel Hobby only permits daily cron jobs. This repo uses GitHub Actions to call
 
 The endpoint requires `Authorization: Bearer <CRON_SECRET>`. Do not expose that value in client code. Local development does not run GitHub Actions automatically.
 
-The queue creates Instagram's media container up to 10 minutes before the scheduled time. Instagram containers expire after 24 hours, so the app creates them close to publication time instead of when a post is scheduled.
+The queue creates Instagram's media container up to 10 minutes before the scheduled time. Instagram containers expire after 24 hours, so the app creates them close to publication time instead of when a post is scheduled. When a connected Facebook Page is selected, its video is published by the same server-side worker when the job is due.

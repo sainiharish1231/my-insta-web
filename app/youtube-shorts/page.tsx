@@ -36,7 +36,6 @@ import {
 import {
   buildCloudinaryVideoDownloadUrl,
   getInstagramScheduleValidationError,
-  publishFacebookPageVideo,
   publishInstagramAndFacebookReel,
 } from "@/lib/meta";
 import {
@@ -2400,28 +2399,14 @@ export default function YouTubeShortsPage() {
                     igUserId: account.id,
                     username: account.username,
                     accessToken: account.token || "",
+                    facebookPageId: account.pageId,
+                    facebookAccessToken: account.pageId ? account.token : undefined,
                     mediaUrl: item.assetUrl,
                     caption: item.caption,
                     scheduledFor: publishAt,
                   });
-
-                  let facebookError: string | null = null;
-                  if (account.pageId) {
-                    try {
-                      await publishFacebookPageVideo({
-                        pageId: account.pageId,
-                        token: account.token,
-                        mediaUrl: item.assetUrl,
-                        caption: item.caption,
-                        scheduledPublishAt: publishAt,
-                      });
-                    } catch (error: any) {
-                      facebookError = error?.message || "Facebook schedule failed.";
-                    }
-                  }
                   return {
                     username: account.username,
-                    facebookError,
                   };
                 }),
               );
@@ -2430,11 +2415,6 @@ export default function YouTubeShortsPage() {
                 publishedOn.push(
                   `IG ${result.username} scheduled ${formatDateTime(publishAt)}`,
                 );
-                if (result.facebookError) {
-                  toast.error(
-                    `${result.username}: IG schedule ho gaya, lekin FB Page schedule fail hua - ${result.facebookError}`,
-                  );
-                }
               });
             }
 
@@ -2540,7 +2520,7 @@ export default function YouTubeShortsPage() {
         selectedYouTubeAccounts.length > 0
       ) {
         toast.success(
-          `${successfulResults.length} shorts native schedule ho gayi. YouTube aur Instagram dono selected time/gap par publish honge.`,
+          `${successfulResults.length} shorts schedule ho gayi. YouTube, Instagram aur connected Facebook Page selected time/gap par publish honge.`,
         );
       } else if (selectedInstagramAccounts.length > 0) {
         toast.success(
@@ -4619,12 +4599,12 @@ export default function YouTubeShortsPage() {
                     Publish Mode
                   </div>
                   <div className="mt-3 text-lg font-semibold text-white">
-                    {publishMode === "now" ? "All at once" : "YT + IG schedule"}
+                    {publishMode === "now" ? "All at once" : "YT + IG/FB schedule"}
                   </div>
                   <p className="mt-2 text-sm text-white/55">
                     {publishMode === "now"
                       ? "Queue ke sab shorts ek action me selected accounts par jayenge."
-                      : `YouTube aur Instagram dono native schedule honge. Instagram ke liye start time kam se kam 20 min future hona chahiye. ${scheduleModeSummary}`}
+                      : `YouTube, Instagram aur connected Facebook Page schedule honge. Instagram/Facebook ke liye start time kam se kam 20 min future hona chahiye. ${scheduleModeSummary}`}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-white/10 bg-black/20 p-4">

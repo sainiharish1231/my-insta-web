@@ -33,6 +33,8 @@ export async function POST(request: NextRequest) {
   const igUserId = typeof body.igUserId === "string" ? body.igUserId.trim() : "";
   const username = typeof body.username === "string" ? body.username.trim().slice(0, 100) : "Instagram account";
   const accessToken = typeof body.accessToken === "string" ? body.accessToken.trim() : "";
+  const facebookPageId = typeof body.facebookPageId === "string" ? body.facebookPageId.trim() : "";
+  const facebookAccessToken = typeof body.facebookAccessToken === "string" ? body.facebookAccessToken.trim() : "";
   const mediaUrl = typeof body.mediaUrl === "string" ? body.mediaUrl.trim() : "";
   const caption = typeof body.caption === "string" ? body.caption.trim() : "";
   const scheduledFor = typeof body.scheduledFor === "string" ? new Date(body.scheduledFor) : new Date(NaN);
@@ -63,6 +65,8 @@ export async function POST(request: NextRequest) {
       igUserId,
       username,
       accessToken,
+      facebookPageId,
+      facebookAccessToken,
       mediaUrl,
       caption,
       scheduledFor,
