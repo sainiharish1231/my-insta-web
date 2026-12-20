@@ -29,6 +29,7 @@ import {
 import {
   publishFacebookPageText,
 } from "@/lib/meta";
+import { isFacebookPageAutoPostEnabled } from "@/lib/facebook-page-preferences";
 
 interface InstagramAccount {
   id: string;
@@ -290,7 +291,8 @@ export default function TextAutoMactionPage() {
   );
   const selectedFacebookPageCount = useMemo(
     () =>
-      selectedAccounts.filter((account) => account.pageId && account.token)
+      selectedAccounts.filter((account) => account.pageId && account.token &&
+        isFacebookPageAutoPostEnabled(account.pageId, account.id))
         .length,
     [selectedAccounts],
   );
@@ -641,7 +643,8 @@ export default function TextAutoMactionPage() {
     const shouldPublishInstagram = publishTargetMode !== "facebook";
     const shouldPublishFacebook = publishTargetMode !== "instagram";
     const facebookTargets = selectedAccounts.filter(
-      (account) => account.pageId && account.token,
+      (account) => account.pageId && account.token &&
+        isFacebookPageAutoPostEnabled(account.pageId, account.id),
     );
     const hasAnyTarget =
       (shouldPublishInstagram && selectedAccounts.length > 0) ||

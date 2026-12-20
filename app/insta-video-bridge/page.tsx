@@ -21,6 +21,7 @@ import {
   uploadRemoteMediaToCloudinary,
 } from "@/lib/meta";
 import { getInstagramOwnerKey } from "@/lib/instagram-scheduler-client";
+import { isFacebookPageAutoPostEnabled } from "@/lib/facebook-page-preferences";
 
 interface InstagramAccount {
   id: string;
@@ -568,6 +569,9 @@ export default function InstaVideoBridgePage() {
   const saveAutoRepostSettings = async () => {
     if (!primaryAccount || !latestVideo) return;
     const selectedIds = autoTargetIds.filter((id) => id !== primaryAccount.id);
+    const selectedFacebookPageIds = targets
+      .filter((target) => target.platform === "instagram" && selectedIds.includes(target.id) && target.pageId && isFacebookPageAutoPostEnabled(target.pageId, target.id))
+      .map((target) => target.pageId as string);
     const selectedYouTubeIds = autoYouTubeTargetIds;
     if (autoEnabled && selectedIds.length === 0 && selectedYouTubeIds.length === 0) {
       setAutoStatus("Kam se kam ek Instagram ya YouTube target select karo.");
@@ -596,6 +600,7 @@ export default function InstaVideoBridgePage() {
           sourceIgUserId: primaryAccount.id,
           baselineMediaId: latestVideo.id,
           targetIgUserIds: selectedIds,
+          targetFacebookPageIds: selectedFacebookPageIds,
           targetYouTubeAccounts: targets.filter((target) => target.platform === "youtube" && selectedYouTubeIds.includes(target.id)).map((target) => ({
             id: target.id,
             username: target.username,
@@ -608,7 +613,7 @@ export default function InstaVideoBridgePage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Daily repost settings save nahi hui.");
       setAutoStatus(autoEnabled
-        ? "Daily repost 5:15 PM IST ke liye ON hai. Nayi Reel/video source ke Facebook Page, selected Instagram aur YouTube accounts par ek baar post hogi."
+        ? "Daily repost 5:15 PM IST ke liye ON hai. Nayi Reel/video source Facebook Page ko chhodkar selected Facebook Pages, Instagram aur YouTube par post hogi."
         : "Daily repost automation OFF hai.");
       if (data.warnings?.length) setAutoStatus(`${data.warnings.join(" ")} ${autoEnabled ? "Repost setting save hai." : ""}`);
     } catch (saveError: any) {
@@ -851,7 +856,7 @@ export default function InstaVideoBridgePage() {
                   <div>
                     <p className="text-sm uppercase tracking-[0.22em] text-fuchsia-200/75">Daily auto repost</p>
                     <h3 className="mt-2 text-xl font-semibold">Har din shaam 5:15 baje IST</h3>
-                    <p className="mt-2 text-sm text-white/55">Cron har 10 minute check karega. Nayi source Reel/video mile to source ke linked Facebook Page aur selected Instagram/YouTube targets par ek baar post hogi; nayi post na mile to aaj skip karke kal phir check hoga.</p>
+                    <p className="mt-2 text-sm text-white/55">Cron har 10 minute check karega. Nayi source Reel/video mile to source ke Facebook Page ko chhodkar selected Facebook Pages, Instagram aur YouTube targets par ek baar post hogi; nayi post na mile to aaj skip karke kal phir check hoga.</p>
                   </div>
                   <label className="flex shrink-0 items-center gap-2 text-sm text-white/75">
                     <input type="checkbox" checked={autoEnabled} onChange={(event) => setAutoEnabled(event.target.checked)} />

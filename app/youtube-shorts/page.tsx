@@ -46,7 +46,9 @@ import {
 } from "@/lib/bulk-video-seo";
 import { processDueScheduledPosts } from "@/lib/scheduled-posts";
 import { scheduleInstagramReel } from "@/lib/instagram-scheduler-client";
+import { isFacebookPageAutoPostEnabled } from "@/lib/facebook-page-preferences";
 import {
+  fetchFacebookPageTargetsFromFacebook,
   fetchInstagramAccountsFromFacebook,
   mergeInstagramAccounts,
   persistInstagramAccounts,
@@ -2364,6 +2366,25 @@ export default function YouTubeShortsPage() {
     setQueue(activeQueueItems);
 
     try {
+      const facebookUserToken = getStoredString("fb_access_token");
+      const connectedFacebookTargets = selectedInstagramAccounts.length > 0 && facebookUserToken
+        ? await fetchFacebookPageTargetsFromFacebook(facebookUserToken)
+        : [];
+      if (selectedInstagramAccounts.length > 0 && facebookUserToken && connectedFacebookTargets.length === 0) {
+        throw new Error("Facebook se koi connected Page nahi mila. Facebook dobara connect karke Pages ka access allow karo.");
+      }
+      const availableFacebookTargets = connectedFacebookTargets.length > 0
+        ? connectedFacebookTargets
+        : selectedInstagramAccounts[0]?.pageId && selectedInstagramAccounts[0]?.token
+          ? [{
+              id: selectedInstagramAccounts[0].pageId,
+              name: selectedInstagramAccounts[0].username,
+              accessToken: selectedInstagramAccounts[0].token,
+            }]
+          : [];
+      const facebookTargets = availableFacebookTargets
+        .filter((page) => isFacebookPageAutoPostEnabled(page.id))
+        .map(({ id, name, accessToken }) => ({ id, name, accessToken }));
       const results = await Promise.all(
         activeQueueItems.map(async (item, index) => {
           const publishAt = new Date(
@@ -2372,7 +2393,7 @@ export default function YouTubeShortsPage() {
 
           try {
             const publishedOn: string[] = [];
-            let totalTargets = selectedInstagramAccounts.length;
+            let totalTargets = selectedInstagramAccounts.length + facebookTargets.length;
             let allYouTubeTargetsScheduled = true;
 
             if (selectedYouTubeAccounts.length > 0) {
@@ -2394,13 +2415,12 @@ export default function YouTubeShortsPage() {
 
             if (selectedInstagramAccounts.length > 0) {
               const instagramResults = await Promise.all(
-                selectedInstagramAccounts.map(async (account) => {
+                selectedInstagramAccounts.map(async (account, accountIndex) => {
                   await scheduleInstagramReel({
                     igUserId: account.id,
                     username: account.username,
                     accessToken: account.token || "",
-                    facebookPageId: account.pageId,
-                    facebookAccessToken: account.pageId ? account.token : undefined,
+                    facebookTargets: accountIndex === 0 ? facebookTargets : [],
                     mediaUrl: item.assetUrl,
                     caption: item.caption,
                     scheduledFor: publishAt,
@@ -2520,11 +2540,11 @@ export default function YouTubeShortsPage() {
         selectedYouTubeAccounts.length > 0
       ) {
         toast.success(
-          `${successfulResults.length} shorts schedule ho gayi. YouTube, Instagram aur connected Facebook Page selected time/gap par publish honge.`,
+          `${successfulResults.length} shorts schedule ho gayi. YouTube, Instagram aur primary Page ko chhodkar connected Facebook Pages selected time/gap par publish honge.`,
         );
       } else if (selectedInstagramAccounts.length > 0) {
         toast.success(
-          `${successfulResults.length} Instagram shorts native schedule ho gayi.`,
+          `${successfulResults.length} shorts Instagram aur primary Page ko chhodkar connected Facebook Pages ke liye schedule ho gayi.`,
         );
       } else {
         toast.success(
@@ -4604,7 +4624,7 @@ export default function YouTubeShortsPage() {
                   <p className="mt-2 text-sm text-white/55">
                     {publishMode === "now"
                       ? "Queue ke sab shorts ek action me selected accounts par jayenge."
-                      : `YouTube, Instagram aur connected Facebook Page schedule honge. Instagram/Facebook ke liye start time kam se kam 20 min future hona chahiye. ${scheduleModeSummary}`}
+                      : `YouTube, Instagram aur primary Page ko chhodkar connected Facebook Pages schedule honge. Instagram/Facebook ke liye start time kam se kam 20 min future hona chahiye. ${scheduleModeSummary}`}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-white/10 bg-black/20 p-4">

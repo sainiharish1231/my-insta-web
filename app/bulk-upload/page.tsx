@@ -41,6 +41,7 @@ import {
 } from "@/lib/media-upload";
 import { processDueScheduledPosts } from "@/lib/scheduled-posts";
 import { scheduleInstagramReel } from "@/lib/instagram-scheduler-client";
+import { isFacebookPageAutoPostEnabled } from "@/lib/facebook-page-preferences";
 
 interface VideoItem {
   id: string;
@@ -796,7 +797,7 @@ function BulkUploadContent() {
               scheduledFor: scheduledFor.toISOString(),
             });
 
-            if (account.pageId) {
+            if (account.pageId && isFacebookPageAutoPostEnabled(account.pageId, account.id)) {
               try {
                 await publishFacebookPageVideo({
                   pageId: account.pageId,

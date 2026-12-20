@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Calendar,
+  Facebook,
   ImageIcon,
   Instagram,
   Loader2,
@@ -16,12 +17,18 @@ import {
 import { getMediaList } from "@/lib/meta";
 import { stopLocalAutomationForAccount } from "@/lib/local-automation-cleanup";
 import { disconnectSocialAccount } from "@/lib/social-disconnect";
+import {
+  getDisconnectedFacebookPageIds,
+  setFacebookPageDisconnected,
+} from "@/lib/facebook-page-preferences";
+import { getInstagramOwnerKey } from "@/lib/instagram-scheduler-client";
 interface InstagramAccount {
   id: string;
   username: string;
   profile_picture_url?: string;
   followers_count?: number;
   token?: string;
+  pageId?: string;
 }
 
 interface InstagramMedia {
@@ -69,6 +76,7 @@ export default function MyInstaIdPage() {
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [loadingMedia, setLoadingMedia] = useState(false);
   const [error, setError] = useState("");
+  const [disconnectedFacebookPageIds, setDisconnectedFacebookPageIds] = useState<string[]>([]);
 
   useEffect(() => {
     try {
@@ -77,6 +85,7 @@ export default function MyInstaIdPage() {
       ) as InstagramAccount[];
 
       setAccounts(storedAccounts);
+      setDisconnectedFacebookPageIds(getDisconnectedFacebookPageIds());
 
       if (storedAccounts.length > 0) {
         const storedPrimaryId = localStorage.getItem("primary_ig_account_id");
@@ -168,6 +177,31 @@ export default function MyInstaIdPage() {
   const setPrimaryAccount = (accountId: string) => {
     setPrimaryAccountId(accountId);
     localStorage.setItem("primary_ig_account_id", accountId);
+  };
+
+  const toggleFacebookPageConnection = async (account: InstagramAccount) => {
+    const pageId = account.pageId;
+    if (!pageId) return;
+    const isDisconnected = disconnectedFacebookPageIds.includes(pageId);
+    if (!isDisconnected && !window.confirm(`Facebook Page disconnect karke auto-post band karein? @${account.username} ka Instagram login connected rahega.`)) {
+      return;
+    }
+    const ownerKey = getInstagramOwnerKey(false);
+    if (ownerKey) {
+      try {
+        await fetch("/api/instagram/bridge-automation", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", "x-instagram-owner-key": ownerKey },
+          body: JSON.stringify({ pageId, enabled: isDisconnected }),
+        });
+        if (!response.ok) throw new Error("Facebook Page setting sync nahi hui.");
+      } catch (pageSettingError) {
+        console.warn("Facebook Page auto-post setting sync failed:", pageSettingError);
+        setError("Facebook Page local auto-post setting save hui, lekin daily bridge sync nahi hui. Insta Video Bridge settings dobara save karo.");
+      }
+    }
+    setFacebookPageDisconnected(pageId, !isDisconnected);
+    setDisconnectedFacebookPageIds(getDisconnectedFacebookPageIds());
   };
 
   const removeInstagramLogin = async (accountId: string) => {
@@ -381,6 +415,21 @@ export default function MyInstaIdPage() {
                         <Trash2 className="h-3.5 w-3.5" />
                         Disconnect Account
                       </button>
+                      {account.pageId && (
+                        <button
+                          onClick={() => void toggleFacebookPageConnection(account)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
+                            disconnectedFacebookPageIds.includes(account.pageId)
+                              ? "bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20"
+                              : "bg-blue-500/10 text-blue-200 hover:bg-blue-500/20"
+                          }`}
+                        >
+                          <Facebook className="h-3.5 w-3.5" />
+                          {disconnectedFacebookPageIds.includes(account.pageId)
+                            ? "Reconnect Facebook Page"
+                            : "Logout Facebook Page"}
+                        </button>
+                      )}
                       {isPrimary && (
                         <button
                           onClick={() => router.push("/insta-video-bridge")}

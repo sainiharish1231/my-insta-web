@@ -9,10 +9,45 @@ export interface StoredInstagramAccount {
 
 interface FacebookPageAccount {
   id?: string;
+  name?: string;
   access_token?: string;
   instagram_business_account?: {
     id?: string;
   };
+}
+
+export interface FacebookPageTarget {
+  id: string;
+  name: string;
+  accessToken: string;
+}
+
+export async function fetchFacebookPageTargetsFromFacebook(
+  accessToken: string,
+): Promise<FacebookPageTarget[]> {
+  if (!accessToken.trim()) return [];
+
+  const pages: FacebookPageTarget[] = [];
+  let nextUrl: string | null = `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token&limit=100&access_token=${encodeURIComponent(accessToken)}`;
+  while (nextUrl && pages.length < 500) {
+    const response = await fetch(nextUrl);
+    const data = await response.json();
+    if (data?.error) {
+      throw new Error(data.error.message || "Facebook Pages load nahi ho paaye.");
+    }
+    for (const page of (Array.isArray(data?.data) ? data.data : []) as FacebookPageAccount[]) {
+      if (page.id && page.access_token) {
+        pages.push({
+          id: page.id,
+          name: page.name?.trim() || "Facebook Page",
+          accessToken: page.access_token,
+        });
+      }
+    }
+    const candidate = typeof data?.paging?.next === "string" ? data.paging.next : "";
+    nextUrl = candidate.startsWith("https://graph.facebook.com/") ? candidate : null;
+  }
+  return Array.from(new Map(pages.map((page) => [page.id, page])).values());
 }
 
 function isUnsupportedAccountsEdgeError(error: unknown) {

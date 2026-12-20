@@ -34,6 +34,7 @@ import {
   publishMedia,
   uploadMediaAssetToCloudinary,
 } from "@/lib/meta";
+import { isFacebookPageAutoPostEnabled } from "@/lib/facebook-page-preferences";
 
 interface InstagramAccount {
   id: string;
@@ -622,7 +623,8 @@ export default function PhotoWithTextAutoMactionPage() {
   );
   const selectedFacebookPageCount = useMemo(
     () =>
-      selectedAccounts.filter((account) => account.pageId && account.token)
+      selectedAccounts.filter((account) => account.pageId && account.token &&
+        isFacebookPageAutoPostEnabled(account.pageId, account.id))
         .length,
     [selectedAccounts],
   );
@@ -1202,7 +1204,8 @@ export default function PhotoWithTextAutoMactionPage() {
     const shouldPublishInstagram = finalMode !== "facebook-youtube";
     const shouldPublishFacebookYouTube = finalMode !== "instagram";
     const facebookTargets = selectedAccounts.filter(
-      (account) => account.pageId && account.token,
+      (account) => account.pageId && account.token &&
+        isFacebookPageAutoPostEnabled(account.pageId, account.id),
     );
     const hasAnyTarget =
       (shouldPublishInstagram && selectedAccounts.length > 0) ||
@@ -1415,7 +1418,8 @@ export default function PhotoWithTextAutoMactionPage() {
     }
 
     const facebookTargetCount = selectedAccounts.filter(
-      (account) => account.pageId && account.token,
+      (account) => account.pageId && account.token &&
+        isFacebookPageAutoPostEnabled(account.pageId, account.id),
     ).length;
     const hasPublishTarget =
       (publishTargetMode !== "facebook-youtube" &&
@@ -1497,7 +1501,8 @@ export default function PhotoWithTextAutoMactionPage() {
 
   const startAutoPost = () => {
     const facebookTargetCount = selectedAccounts.filter(
-      (account) => account.pageId && account.token,
+      (account) => account.pageId && account.token &&
+        isFacebookPageAutoPostEnabled(account.pageId, account.id),
     ).length;
     const hasPublishTarget =
       (publishTargetMode !== "facebook-youtube" &&

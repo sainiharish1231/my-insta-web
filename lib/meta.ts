@@ -1,3 +1,5 @@
+import { isFacebookPageAutoPostEnabled } from "@/lib/facebook-page-preferences";
+
 export async function generateHashtags(caption: string): Promise<string[]> {
   const commonHashtags = [
     "#instagood",
@@ -314,7 +316,7 @@ export async function publishInstagramAndFacebookReel({
     token,
     creationId,
   });
-  const facebookPromise = pageId
+  const facebookPromise = pageId && isFacebookPageAutoPostEnabled(pageId, igUserId)
     ? publishFacebookPageVideo({
         pageId,
         token,

@@ -3,6 +3,7 @@ import {
   buildYouTubeTagsFromKeywords,
 } from "@/lib/bulk-video-seo";
 import { publishInstagramAndFacebookReel } from "@/lib/meta";
+import { isFacebookPageAutoPostEnabled } from "@/lib/facebook-page-preferences";
 
 export const SCHEDULED_POSTS_STORAGE_KEY = "scheduled_posts";
 
@@ -127,7 +128,9 @@ async function publishScheduledPostToAccount(
     const result = await publishInstagramAndFacebookReel({
       igUserId: account.id,
       token: account.token,
-      pageId: account.pageId,
+      pageId: isFacebookPageAutoPostEnabled(account.pageId, account.id)
+        ? account.pageId
+        : undefined,
       mediaUrl: post.mediaUrl,
       caption: post.caption || post.title || "",
     });

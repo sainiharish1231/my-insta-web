@@ -15,8 +15,7 @@ export async function scheduleInstagramReel(input: {
   igUserId: string;
   username: string;
   accessToken: string;
-  facebookPageId?: string;
-  facebookAccessToken?: string;
+  facebookTargets?: Array<{ id: string; name: string; accessToken: string }>;
   mediaUrl: string;
   caption: string;
   scheduledFor: string;

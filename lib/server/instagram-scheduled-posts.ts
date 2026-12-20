@@ -44,8 +44,7 @@ export async function insertInstagramScheduledPost(input: {
   igUserId: string;
   username: string;
   accessToken: string;
-  facebookPageId?: string;
-  facebookAccessToken?: string;
+  facebookTargets?: Array<{ id: string; name: string; accessToken: string }>;
   mediaUrl: string;
   caption: string;
   scheduledFor: Date;
@@ -64,12 +63,13 @@ export async function insertInstagramScheduledPost(input: {
       igUserId: input.igUserId,
       username: input.username,
       accessToken: encryptToken(input.accessToken),
-      ...(input.facebookPageId && input.facebookAccessToken
-        ? {
-            facebookPageId: input.facebookPageId,
-            facebookAccessToken: encryptToken(input.facebookAccessToken),
-          }
-        : {}),
+      facebookTargets: (input.facebookTargets || [])
+        .filter((target) => target.id && target.accessToken)
+        .map((target) => ({
+          id: target.id,
+          name: target.name,
+          accessToken: encryptToken(target.accessToken),
+        })),
       mediaUrl: input.mediaUrl,
       caption: input.caption,
       scheduledFor: input.scheduledFor,
@@ -159,7 +159,7 @@ export async function runDueInstagramScheduledPosts(limit = 3) {
       const message = (error?.message || "Instagram scheduled publish failed").slice(0, 1000);
       await collection.updateOne(
         { _id: job._id, status: "processing" },
-        { $set: { status: "error", error: message, failedAt: new Date() }, $unset: { accessToken: "", facebookAccessToken: "", processingStartedAt: "" } },
+        { $set: { status: "error", error: message, failedAt: new Date() }, $unset: { accessToken: "", facebookTargets: "", processingStartedAt: "" } },
       );
       results.push({ status: "error", username: job.username, error: message });
     }
@@ -198,24 +198,24 @@ export async function runDueInstagramScheduledPosts(limit = 3) {
         token,
         creationId: job.mediaContainerId,
       });
-      if (job.facebookPageId && job.facebookAccessToken) {
+      for (const target of job.facebookTargets || []) {
         await publishFacebookPageVideo({
-          pageId: job.facebookPageId,
-          token: decryptToken(job.facebookAccessToken),
+          pageId: target.id,
+          token: decryptToken(target.accessToken),
           mediaUrl: job.mediaUrl,
           caption: job.caption,
         });
       }
       await collection.updateOne(
         { _id: job._id, status: "publishing" },
-        { $set: { status: "published", publishedAt: new Date() }, $unset: { accessToken: "", facebookAccessToken: "", processingStartedAt: "" } },
+        { $set: { status: "published", publishedAt: new Date() }, $unset: { accessToken: "", facebookTargets: "", processingStartedAt: "" } },
       );
       results.push({ status: "published", username: job.username });
     } catch (error: any) {
       const message = (error?.message || "Instagram scheduled publish failed").slice(0, 1000);
       await collection.updateOne(
         { _id: job._id, status: "publishing" },
-        { $set: { status: "error", error: message, failedAt: new Date() }, $unset: { accessToken: "", facebookAccessToken: "", processingStartedAt: "" } },
+        { $set: { status: "error", error: message, failedAt: new Date() }, $unset: { accessToken: "", facebookTargets: "", processingStartedAt: "" } },
       );
       results.push({ status: "error", username: job.username, error: message });
     }

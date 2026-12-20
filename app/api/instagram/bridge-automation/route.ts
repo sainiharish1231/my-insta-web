@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { registerInstagramAutomationAccounts } from "@/lib/server/instagram-automation";
-import { getInstagramBridgeAutomation, saveInstagramBridgeAutomation } from "@/lib/server/instagram-bridge-automation";
+import { getInstagramBridgeAutomation, saveInstagramBridgeAutomation, setInstagramBridgeFacebookPageEnabled } from "@/lib/server/instagram-bridge-automation";
 
 export const runtime = "nodejs";
 
@@ -32,6 +32,9 @@ export async function POST(request: NextRequest) {
   const targetIgUserIds = Array.isArray(body.targetIgUserIds)
     ? [...new Set(body.targetIgUserIds.filter((id: unknown) => typeof id === "string").map((id: string) => id.trim()).filter(Boolean))].slice(0, 20)
     : [];
+  const requestedFacebookPageIds = Array.isArray(body.targetFacebookPageIds)
+    ? [...new Set(body.targetFacebookPageIds.filter((id: unknown) => typeof id === "string").map((id: string) => id.trim()).filter(Boolean))].slice(0, 20)
+    : null;
   const targetYouTubeAccounts = Array.isArray(body.targetYouTubeAccounts)
     ? body.targetYouTubeAccounts.slice(0, 10).map((account: any) => ({
         id: typeof account?.id === "string" ? account.id.trim() : "",
@@ -53,6 +56,9 @@ export async function POST(request: NextRequest) {
   if ([...requiredIds].some((id) => !selectedAccounts.some((account: any) => account?.id === id && account?.username && account?.pageId && account?.token))) {
     return NextResponse.json({ error: "Source/target account ka page token missing hai. Instagram accounts reconnect karke phir save karo." }, { status: 400 });
   }
+  const targetFacebookPageIds = requestedFacebookPageIds === null
+    ? selectedAccounts.filter((account: any) => targetIgUserIds.includes(String(account.id)) && account.pageId && account.pageId !== selectedAccounts.find((row: any) => row.id === sourceIgUserId)?.pageId).map((account: any) => String(account.pageId))
+    : requestedFacebookPageIds.filter((pageId: string) => selectedAccounts.some((account: any) => targetIgUserIds.includes(String(account.id)) && account.pageId === pageId));
 
   try {
     await registerInstagramAutomationAccounts(ownerKey, selectedAccounts, { subscribeWebhooks: false });
@@ -60,6 +66,7 @@ export async function POST(request: NextRequest) {
       sourceIgUserId,
       baselineMediaId,
       targetIgUserIds,
+      targetFacebookPageIds,
       targetYouTubeAccounts,
       enabled,
     });
@@ -67,5 +74,24 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error("[instagram-bridge-auto] Settings save failed:", error);
     return NextResponse.json({ error: error?.message || "Daily repost automation save nahi hui." }, { status: 503 });
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  if (request.headers.get("origin") !== request.nextUrl.origin) {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+  const ownerKey = getOwnerKey(request);
+  if (!ownerKey) return NextResponse.json({ error: "Instagram owner key invalid hai." }, { status: 401 });
+  const body = await request.json().catch(() => ({}));
+  const pageId = typeof body.pageId === "string" ? body.pageId.trim() : "";
+  const enabled = body.enabled === true;
+  if (!pageId) return NextResponse.json({ error: "Facebook Page ID missing hai." }, { status: 400 });
+  try {
+    await setInstagramBridgeFacebookPageEnabled(ownerKey, pageId, enabled);
+    return NextResponse.json({ success: true });
+  } catch (error: any) {
+    console.error("[instagram-bridge-auto] Facebook Page setting update failed:", error);
+    return NextResponse.json({ error: "Facebook Page setting update nahi hui." }, { status: 503 });
   }
 }

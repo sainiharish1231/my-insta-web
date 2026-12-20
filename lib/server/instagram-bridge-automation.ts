@@ -49,6 +49,7 @@ export async function saveInstagramBridgeAutomation(ownerKey: string, input: {
   sourceIgUserId: string;
   baselineMediaId: string;
   targetIgUserIds: string[];
+  targetFacebookPageIds?: string[];
   targetYouTubeAccounts?: Array<{ id: string; username: string; accessToken: string; refreshToken?: string }>;
   enabled: boolean;
 }) {
@@ -69,6 +70,7 @@ export async function saveInstagramBridgeAutomation(ownerKey: string, input: {
         scheduleOwnerKeyHash,
         sourceIgUserId: input.sourceIgUserId,
         targetIgUserIds: [...new Set(input.targetIgUserIds)],
+        targetFacebookPageIds: [...new Set(input.targetFacebookPageIds || [])],
         targetYouTubeIds: [...new Set((input.targetYouTubeAccounts || []).map((account) => account.id))],
         enabled: input.enabled,
         updatedAt: new Date(),
@@ -97,12 +99,51 @@ export async function getInstagramBridgeAutomation(ownerKey: string) {
     enabled: Boolean(row.enabled),
     sourceIgUserId: row.sourceIgUserId,
     targetIgUserIds: Array.isArray(row.targetIgUserIds) ? row.targetIgUserIds : [],
+    targetFacebookPageIds: Array.isArray(row.targetFacebookPageIds) ? row.targetFacebookPageIds : [],
     targetYouTubeIds: Array.isArray(row.targetYouTubeIds) ? row.targetYouTubeIds : [],
     lastSourceMediaId: row.lastSourceMediaId || "",
     lastRunLocalDate: row.lastRunLocalDate || null,
     lastRunStatus: row.lastRunStatus || "ready",
     lastRunMessage: row.lastRunMessage || "",
   };
+}
+
+export async function setInstagramBridgeFacebookPageEnabled(ownerKey: string, pageId: string, enabled: boolean) {
+  const db = await getDb();
+  const ownerKeyHash = instagramAutomationOwnerHash(ownerKey);
+  const collection = db.collection(COLLECTION);
+  const setting: any = await collection.findOne({ ownerKeyHash });
+  if (!setting) return false;
+
+  const targetIds: string[] = Array.isArray(setting.targetIgUserIds) ? setting.targetIgUserIds : [];
+  const connectedTarget = await db.collection("instagram_automation_accounts").findOne({
+    ownerKeyHash,
+    pageId,
+    igUserId: { $in: targetIds },
+  }, { projection: { pageId: 1 } });
+  const legacyTargets: any[] = Array.isArray(setting.targetFacebookPageIds)
+    ? []
+    : await db.collection("instagram_automation_accounts").find({
+        ownerKeyHash,
+        igUserId: { $in: targetIds },
+        pageId: { $ne: setting.sourceIgUserId },
+      }, { projection: { pageId: 1 } }).toArray();
+  const sourceAccount: any = await db.collection("instagram_automation_accounts").findOne(
+    { ownerKeyHash, igUserId: setting.sourceIgUserId },
+    { projection: { pageId: 1 } },
+  );
+  const currentIds: string[] = Array.isArray(setting.targetFacebookPageIds)
+    ? setting.targetFacebookPageIds
+    : legacyTargets.map((row) => row.pageId).filter((id) => id && id !== sourceAccount?.pageId);
+  const nextIds = new Set(currentIds);
+  if (enabled) {
+    if (!connectedTarget) return false;
+    nextIds.add(pageId);
+  } else {
+    nextIds.delete(pageId);
+  }
+  await collection.updateOne({ _id: setting._id }, { $set: { targetFacebookPageIds: [...nextIds], updatedAt: new Date() } });
+  return true;
 }
 
 async function uploadSourceVideoToCloudinary(mediaUrl: string, date: string) {
@@ -214,32 +255,43 @@ export async function runDueInstagramBridgeAutomation(appOrigin?: string) {
 
       const hostedMediaUrl = await uploadSourceVideoToCloudinary(media.media_url, date);
 
-      // The source Instagram account is connected through a Facebook Page. Repost
-      // the source video to that Page as part of the same daily bridge run.
-      const facebookPostKey = `${setting.ownerKeyHash}:${media.id}:${source.pageId}`;
+      // Publish to selected target Pages, excluding the source/primary Page.
       const facebookPosts = db.collection("instagram_bridge_facebook_posts");
       await facebookPosts.createIndex({ postKey: 1 }, { unique: true });
-      const existingFacebookPost: any = await facebookPosts.findOne({ postKey: facebookPostKey });
-      let shouldPublishFacebook = false;
-      if (!existingFacebookPost) {
-        try {
-          await facebookPosts.insertOne({ postKey: facebookPostKey, ownerKeyHash: setting.ownerKeyHash, sourceMediaId: media.id, pageId: source.pageId, status: "publishing", createdAt: new Date(), updatedAt: new Date() });
-          shouldPublishFacebook = true;
-        } catch (error: any) {
-          if (error?.code !== 11000) throw error;
+      const configuredPageIds = new Set<string>(
+        Array.isArray(setting.targetFacebookPageIds)
+          ? setting.targetFacebookPageIds
+          : targets.map((target: any) => target.pageId).filter(Boolean),
+      );
+      const facebookTargets = [...new Map<string, any>(
+        targets
+          .filter((target: any) => target.pageId && target.token && target.pageId !== source.pageId && configuredPageIds.has(target.pageId))
+          .map((target: any) => [target.pageId, target] as const),
+      ).values()];
+      const facebookErrors: string[] = [];
+      for (const target of facebookTargets) {
+        const facebookPostKey = `${setting.ownerKeyHash}:${media.id}:${target.pageId}`;
+        const existingFacebookPost: any = await facebookPosts.findOne({ postKey: facebookPostKey });
+        let shouldPublishFacebook = false;
+        if (!existingFacebookPost) {
+          try {
+            await facebookPosts.insertOne({ postKey: facebookPostKey, ownerKeyHash: setting.ownerKeyHash, sourceMediaId: media.id, pageId: target.pageId, status: "publishing", createdAt: new Date(), updatedAt: new Date() });
+            shouldPublishFacebook = true;
+          } catch (error: any) {
+            if (error?.code !== 11000) throw error;
+          }
+        } else if (existingFacebookPost.status === "error") {
+          const retryClaim = await facebookPosts.updateOne(
+            { _id: existingFacebookPost._id, status: "error" },
+            { $set: { status: "publishing", updatedAt: new Date() }, $unset: { error: "" } },
+          );
+          shouldPublishFacebook = retryClaim.modifiedCount === 1;
         }
-      } else if (existingFacebookPost.status === "error") {
-        const retryClaim = await facebookPosts.updateOne(
-          { _id: existingFacebookPost._id, status: "error" },
-          { $set: { status: "publishing", updatedAt: new Date() }, $unset: { error: "" } },
-        );
-        shouldPublishFacebook = retryClaim.modifiedCount === 1;
-      }
-      if (shouldPublishFacebook) {
+        if (!shouldPublishFacebook) continue;
         try {
           const result = await publishFacebookPageVideo({
-            pageId: source.pageId,
-            token: source.token,
+            pageId: target.pageId,
+            token: target.token,
             mediaUrl: hostedMediaUrl,
             caption: typeof media.caption === "string" ? media.caption : "",
           });
@@ -248,13 +300,15 @@ export async function runDueInstagramBridgeAutomation(appOrigin?: string) {
             { $set: { status: "published", facebookVideoId: result.id, publishedAt: new Date(), updatedAt: new Date() } },
           );
         } catch (error: any) {
+          const message = String(error?.message || "Facebook Page video upload failed").slice(0, 500);
+          facebookErrors.push(`${target.username}: ${message}`);
           await facebookPosts.updateOne(
             { postKey: facebookPostKey },
-            { $set: { status: "error", error: String(error?.message || "Facebook Page video upload failed").slice(0, 500), updatedAt: new Date() } },
+            { $set: { status: "error", error: message, updatedAt: new Date() } },
           );
-          throw error;
         }
       }
+      if (facebookErrors.length) throw new Error(facebookErrors.join("; "));
 
       for (const target of targets) {
         await insertInstagramScheduledPost({
@@ -292,7 +346,7 @@ export async function runDueInstagramBridgeAutomation(appOrigin?: string) {
         lastSourceMediaId: media.id,
         lastRunLocalDate: date,
         lastRunStatus: "queued_for_targets",
-        lastRunMessage: `Nayi Reel/video source Facebook Page par post aur ${targets.length} Instagram target(s) aur ${(setting.targetYouTubeIds || []).length} YouTube channel(s) ke liye publish/queue hui.`,
+        lastRunMessage: `Nayi Reel/video source Facebook Page ko chhodkar ${facebookTargets.length} Facebook Page(s), ${targets.length} Instagram target(s), aur ${(setting.targetYouTubeIds || []).length} YouTube channel(s) par publish/queue hui.`,
         lastSourceTimestamp: media.timestamp ? new Date(media.timestamp) : null,
       });
       results.push({ status: "queued_for_targets", date, sourceMediaId: media.id, targetCount: targets.length, youtubeTargetCount: (setting.targetYouTubeIds || []).length });
