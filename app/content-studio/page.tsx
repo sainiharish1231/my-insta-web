@@ -13,6 +13,16 @@ interface Drafts {
   hashtags: string[];
 }
 
+interface StoryEpisode {
+  title: string;
+  logline: string;
+  hook: string;
+  scenes: { number: number; durationSeconds: number; visualPrompt: string; voiceover: string; onScreenText: string }[];
+  cliffhanger: string;
+  caption: string;
+  hashtags: string[];
+}
+
 const platforms: { key: "instagram" | "x" | "telegram"; label: string }[] = [
   { key: "instagram", label: "Instagram" },
   { key: "x", label: "X" },
@@ -27,6 +37,30 @@ export default function ContentStudioPage() {
   const [drafts, setDrafts] = useState<Drafts | null>(null);
   const [draftTexts, setDraftTexts] = useState<Record<string, string>>({});
   const [isGenerating, setIsGenerating] = useState(false);
+  const [storyTopic, setStoryTopic] = useState("");
+  const [storyLanguage, setStoryLanguage] = useState("Hinglish");
+  const [story, setStory] = useState<StoryEpisode | null>(null);
+  const [isGeneratingStory, setIsGeneratingStory] = useState(false);
+
+  const generateStory = async () => {
+    setIsGeneratingStory(true);
+    setStory(null);
+    try {
+      const response = await fetch("/api/ai/animated-story", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: storyTopic, language: storyLanguage }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Episode generate nahi hua.");
+      setStory(result.episode);
+      toast.success("Suspense episode aur scene plan ready hai.");
+    } catch (error: any) {
+      toast.error(error?.message || "Episode generate nahi hua.");
+    } finally {
+      setIsGeneratingStory(false);
+    }
+  };
 
   const generate = async () => {
     setIsGenerating(true);
@@ -80,6 +114,35 @@ export default function ContentStudioPage() {
             <p className="mt-2 max-w-2xl text-sm text-white/60">Article ya apne source notes paste karo. AI usi information se platform ke hisaab se drafts banayega. Publish se pehle har draft verify aur edit karo.</p>
           </div>
         </div>
+
+        <section className="mb-8 rounded-2xl border border-fuchsia-400/20 bg-gradient-to-br from-fuchsia-500/[0.08] to-cyan-500/[0.05] p-5 sm:p-6">
+          <div className="mb-4">
+            <h2 className="text-xl font-bold">Suspense 2D Reel planner</h2>
+            <p className="mt-1 text-sm text-white/60">Original episodic story, opening hook, 5–8 animation scene prompts, voiceover lines, aur next-part cliffhanger.</p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
+            <label className="text-sm text-white/70">Story idea (optional)
+              <input value={storyTopic} onChange={(event) => setStoryTopic(event.target.value)} maxLength={300} placeholder="Jaise: raat ko band lift se aati awaaz" className="mt-2 block w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-3 text-white placeholder:text-white/30" />
+            </label>
+            <label className="text-sm text-white/70">Language
+              <select value={storyLanguage} onChange={(event) => setStoryLanguage(event.target.value)} className="mt-2 block w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-3 text-white"><option>Hinglish</option><option>Hindi</option><option>English</option></select>
+            </label>
+          </div>
+          <button disabled={isGeneratingStory} onClick={() => void generateStory()} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-600 px-5 py-3 text-sm font-semibold disabled:opacity-50">
+            {isGeneratingStory ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}{isGeneratingStory ? "Episode likh raha hai…" : "Generate suspense episode"}
+          </button>
+          {story && <div className="mt-6 space-y-4">
+            <div className="rounded-xl border border-white/10 bg-slate-950/60 p-4"><h3 className="text-xl font-bold">{story.title}</h3><p className="mt-1 text-sm text-white/60">{story.logline}</p><p className="mt-3 text-sm"><span className="font-semibold text-fuchsia-300">Opening hook: </span>{story.hook}</p></div>
+            {story.scenes.map((scene) => <article key={scene.number} className="rounded-xl border border-white/10 bg-slate-950/60 p-4">
+              <div className="mb-3 flex items-center justify-between"><h3 className="font-semibold">Scene {scene.number}</h3><span className="text-xs text-white/50">{scene.durationSeconds}s</span></div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-cyan-300">2D animation prompt</p><p className="mt-1 text-sm leading-6 text-white/80">{scene.visualPrompt}</p>
+              <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-fuchsia-300">Voiceover</p><p className="mt-1 text-sm leading-6 text-white/80">{scene.voiceover}</p>
+              {scene.onScreenText && <p className="mt-3 text-xs text-white/50">Screen text: {scene.onScreenText}</p>}
+            </article>)}
+            <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-amber-200">Part end cliffhanger</p><p className="mt-1 text-sm">{story.cliffhanger}</p><p className="mt-3 text-xs text-white/50">Caption: {story.caption} {story.hashtags.join(" ")}</p></div>
+            <p className="text-xs text-white/45">Ye abhi script/storyboard output hai. Animation render, voice audio, aur Instagram scheduling ke liye tumhare video/TTS provider ka API connect karna baaki hai.</p>
+          </div>}
+        </section>
 
         <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 sm:p-6">
           <label htmlFor="source" className="mb-2 block text-sm font-semibold">Source text</label>
